@@ -36,6 +36,8 @@ local State = {
 	MenuOpen = true,
 	ESP = {
 		Enabled = false,
+		BotESP = false,
+		VisibleColor = true,
 		TeamCheck = false,
 		Boxes = true,
 		Skeleton = true,
@@ -85,6 +87,9 @@ local State = {
 		Freecam = false,
 		FreecamSpeed = 1.5,
 		BulletTracer = false,
+		HitboxExpander = false,
+		HitboxSize = 4,
+		NoGrass = false,
 		PlayerListHUD = true,
 		SpectatorHUD = true,
 	},
@@ -119,8 +124,18 @@ local function getCharacterWeapon(char)
 	if not char then return nil end
 	local tool = char:FindFirstChildOfClass("Tool")
 	if tool then return tool.Name end
-	local eq = char:GetAttribute("EquippedItem") or char:GetAttribute("Weapon") or char:GetAttribute("CurrentWeapon")
-	if eq then return tostring(eq) end
+	for _, attr in ipairs({"EquippedItem", "Weapon", "CurrentWeapon", "Equipped", "Item", "ActiveTool"}) do
+		local eq = char:GetAttribute(attr)
+		if eq and eq ~= "" and eq ~= false then return tostring(eq) end
+	end
+	for _, child in ipairs(char:GetChildren()) do
+		if child:IsA("Model") or child:IsA("Folder") then
+			local n = string.lower(child.Name)
+			if n ~= "clothing" and not string.find(n, "armor") and not string.find(n, "backpack") then
+				if getIcon(child.Name) ~= "" then return child.Name end
+			end
+		end
+	end
 	return nil
 end
 
@@ -505,6 +520,8 @@ pESP.Visible = true
 
 -- ESP Tab
 local setESPEnabled = addToggle(pESP, "ESP Enabled", State.ESP.Enabled, function(v) State.ESP.Enabled = v end)
+addToggle(pESP, "Bot / NPC ESP", State.ESP.BotESP, function(v) State.ESP.BotESP = v end)
+addToggle(pESP, "Visible Color (G/R)", State.ESP.VisibleColor, function(v) State.ESP.VisibleColor = v end)
 addToggle(pESP, "Team Check", State.ESP.TeamCheck, function(v) State.ESP.TeamCheck = v end)
 addToggle(pESP, "Boxes", State.ESP.Boxes, function(v) State.ESP.Boxes = v end)
 addToggle(pESP, "Skeleton", State.ESP.Skeleton, function(v) State.ESP.Skeleton = v end)
@@ -574,6 +591,67 @@ addToggle(pCHAMS, "Enemy Chams", State.Chams.EnemyEnabled, function(v)
 			end
 		end
 	end
+
+	-- Hitbox Expander
+	if State.Misc.HitboxExpander then
+		for _, plr in ipairs(allPlayers) do
+			if isEnemy(plr) and plr.Character then
+				local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					hrp.Size = Vector3.new(State.Misc.HitboxSize, State.Misc.HitboxSize, State.Misc.HitboxSize)
+					hrp.Transparency = 0.7
+					hrp.CanCollide = false
+				end
+			end
+		end
+	end
+end)
+
+-- Bot / NPC ESP Loop
+local BotESPCache = {}
+RunService.RenderStepped:Connect(function()
+	if not State.ESP.BotESP then
+		for _, b in pairs(BotESPCache) do
+			b.box.Visible = false; b.txt.Visible = false
+		end
+		return
+	end
+	local seen = {}
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+			local hum = obj:FindFirstChildOfClass("Humanoid")
+			local hrp = obj:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and hrp then
+				seen[obj] = true
+				if not BotESPCache[obj] then
+					local bx = Drawing.new("Square"); bx.Thickness = 1; bx.Color = Color3.fromRGB(255, 200, 80); bx.Filled = false
+					local tx = Drawing.new("Text"); tx.Size = 12; tx.Center = true; tx.Outline = true; tx.Color = Color3.fromRGB(255, 200, 80)
+					BotESPCache[obj] = {box = bx, txt = tx}
+				end
+				local bc = BotESPCache[obj]
+				local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+				local tp, ot = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.5, 0))
+				local bp, ob = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.8, 0))
+				if dist <= State.ESP.MaxDistance and (ot or ob) and tp.Z > 0 and bp.Z > 0 then
+					local h = math.max(10, math.abs(bp.Y - tp.Y))
+					local w = h * 0.6
+					bc.box.Size = Vector2.new(w, h)
+					bc.box.Position = Vector2.new(tp.X - w / 2, math.min(tp.Y, bp.Y))
+					bc.box.Visible = true
+					bc.txt.Text = string.format("[BOT] %s [%dm]", obj.Name, math.floor(dist))
+					bc.txt.Position = Vector2.new(tp.X, math.min(tp.Y, bp.Y) - 15)
+					bc.txt.Visible = true
+				else
+					bc.box.Visible = false; bc.txt.Visible = false
+				end
+			end
+		end
+	end
+	for obj, bc in pairs(BotESPCache) do
+		if not seen[obj] then
+			bc.box:Remove(); bc.txt:Remove(); BotESPCache[obj] = nil
+		end
+	end
 end)
 addToggle(pCHAMS, "Enemy Outline (Highlight)", State.Chams.EnemyHighlight, function(v) State.Chams.EnemyHighlight = v end)
 addCycle(pCHAMS, "Enemy Color", ColorPresets, 1, function(v) State.Chams.EnemyColor = v end)
@@ -636,6 +714,12 @@ addSlider(pMISC, "FOV Value", 50, 120, State.Misc.FOVValue, 1, function(v) State
 local setFreecamEnabled = addToggle(pMISC, "Freecam (Mobile+PC)", State.Misc.Freecam, function(v) State.Misc.Freecam = v end)
 addSlider(pMISC, "Freecam Speed", 0.5, 5, State.Misc.FreecamSpeed, 0.25, function(v) State.Misc.FreecamSpeed = v end)
 addToggle(pMISC, "Bullet Tracer", State.Misc.BulletTracer, function(v) State.Misc.BulletTracer = v end)
+addToggle(pMISC, "Hitbox Expander", State.Misc.HitboxExpander, function(v) State.Misc.HitboxExpander = v end)
+addSlider(pMISC, "Hitbox Size", 2, 12, State.Misc.HitboxSize, 0.5, function(v) State.Misc.HitboxSize = v end)
+addToggle(pMISC, "No Grass (Terrain)", State.Misc.NoGrass, function(v)
+	State.Misc.NoGrass = v
+	pcall(function() Workspace.Terrain.Decoration = not v end)
+end)
 
 -- Quick Buttons
 local QuickButtonsGui = {}
@@ -856,15 +940,22 @@ local freecamCF = Camera.CFrame
 local wasFreecam = false
 local hudTimer = 0
 
--- Fullbright & Custom Fog (Post-RenderStep override, bound once)
-RunService:BindToRenderStep("OcelLighting", Enum.RenderPriority.Last.Value + 10, function()
+-- Fullbright & Custom Fog (Post-RenderStep + Heartbeat override)
+local function applyLightingOverride()
 	if State.Misc.Fullbright then
 		Lighting.Ambient = State.Misc.FullbrightColor
 		Lighting.OutdoorAmbient = State.Misc.FullbrightColor
+		Lighting.ColorShift_Top = State.Misc.FullbrightColor
+		Lighting.ColorShift_Bottom = State.Misc.FullbrightColor
 		Lighting.Brightness = 3
-		Lighting.ExposureCompensation = 1.2
+		Lighting.ExposureCompensation = 1.5
 		Lighting.ClockTime = 14
 		Lighting.GlobalShadows = false
+		for _, child in ipairs(Lighting:GetChildren()) do
+			if child:IsA("ColorCorrectionEffect") or child:IsA("DepthOfFieldEffect") then
+				child.Enabled = false
+			end
+		end
 	end
 	if State.Misc.CustomFog then
 		Lighting.FogColor = State.Misc.FogColor
@@ -874,10 +965,14 @@ RunService:BindToRenderStep("OcelLighting", Enum.RenderPriority.Last.Value + 10,
 			if child:IsA("Atmosphere") then
 				child.Density = 0
 				child.Haze = 0
+				child.Glare = 0
 			end
 		end
 	end
-end)
+end
+
+RunService:BindToRenderStep("OcelLighting", Enum.RenderPriority.Last.Value + 10, applyLightingOverride)
+RunService.Heartbeat:Connect(applyLightingOverride)
 
 RunService.RenderStepped:Connect(function(dt)
 	-- FOV Circle
@@ -1025,6 +1120,19 @@ RunService.RenderStepped:Connect(function(dt)
 					local x = topPos.X - w / 2
 					local y = math.min(topPos.Y, botPos.Y)
 
+					local espColor = Color3.fromRGB(255, 255, 255)
+					if State.ESP.VisibleColor then
+						local rParams = RaycastParams.new()
+						rParams.FilterType = Enum.RaycastFilterType.Exclude
+						rParams.FilterDescendantsInstances = {LocalPlayer.Character, Camera}
+						local targetPart = char:FindFirstChild("Head") or hrp
+						local rRes = Workspace:Raycast(Camera.CFrame.Position, targetPart.Position - Camera.CFrame.Position, rParams)
+						local isVis = (not rRes) or rRes.Instance:IsDescendantOf(char)
+						espColor = isVis and Color3.fromRGB(80, 255, 100) or Color3.fromRGB(255, 70, 70)
+					end
+
+					c.box.Color = espColor
+					c.nameTxt.Color = espColor
 					c.box.Visible = State.ESP.Boxes
 					c.box.Size = Vector2.new(w, h)
 					c.box.Position = Vector2.new(x, y)
@@ -1066,6 +1174,7 @@ RunService.RenderStepped:Connect(function(dt)
 								local v1, o1 = Camera:WorldToViewportPoint(p1.Position)
 								local v2, o2 = Camera:WorldToViewportPoint(p2.Position)
 								if o1 and o2 and v1.Z > 0 and v2.Z > 0 then
+									c.bones[i].Color = espColor
 									c.bones[i].From = Vector2.new(v1.X, v1.Y)
 									c.bones[i].To = Vector2.new(v2.X, v2.Y)
 									c.bones[i].Visible = true
@@ -1085,6 +1194,67 @@ RunService.RenderStepped:Connect(function(dt)
 				c.hpBar.Visible = false; c.iconHolder.Visible = false
 				for _, b in ipairs(c.bones) do b.Visible = false end
 			end
+		end
+	end
+
+	-- Hitbox Expander
+	if State.Misc.HitboxExpander then
+		for _, plr in ipairs(allPlayers) do
+			if isEnemy(plr) and plr.Character then
+				local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+				if hrp then
+					hrp.Size = Vector3.new(State.Misc.HitboxSize, State.Misc.HitboxSize, State.Misc.HitboxSize)
+					hrp.Transparency = 0.7
+					hrp.CanCollide = false
+				end
+			end
+		end
+	end
+end)
+
+-- Bot / NPC ESP Loop
+local BotESPCache = {}
+RunService.RenderStepped:Connect(function()
+	if not State.ESP.BotESP then
+		for _, b in pairs(BotESPCache) do
+			b.box.Visible = false; b.txt.Visible = false
+		end
+		return
+	end
+	local seen = {}
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+			local hum = obj:FindFirstChildOfClass("Humanoid")
+			local hrp = obj:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and hrp then
+				seen[obj] = true
+				if not BotESPCache[obj] then
+					local bx = Drawing.new("Square"); bx.Thickness = 1; bx.Color = Color3.fromRGB(255, 200, 80); bx.Filled = false
+					local tx = Drawing.new("Text"); tx.Size = 12; tx.Center = true; tx.Outline = true; tx.Color = Color3.fromRGB(255, 200, 80)
+					BotESPCache[obj] = {box = bx, txt = tx}
+				end
+				local bc = BotESPCache[obj]
+				local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+				local tp, ot = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.5, 0))
+				local bp, ob = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.8, 0))
+				if dist <= State.ESP.MaxDistance and (ot or ob) and tp.Z > 0 and bp.Z > 0 then
+					local h = math.max(10, math.abs(bp.Y - tp.Y))
+					local w = h * 0.6
+					bc.box.Size = Vector2.new(w, h)
+					bc.box.Position = Vector2.new(tp.X - w / 2, math.min(tp.Y, bp.Y))
+					bc.box.Visible = true
+					bc.txt.Text = string.format("[BOT] %s [%dm]", obj.Name, math.floor(dist))
+					bc.txt.Position = Vector2.new(tp.X, math.min(tp.Y, bp.Y) - 15)
+					bc.txt.Visible = true
+				else
+					bc.box.Visible = false; bc.txt.Visible = false
+				end
+			end
+		end
+	end
+	for obj, bc in pairs(BotESPCache) do
+		if not seen[obj] then
+			bc.box:Remove(); bc.txt:Remove(); BotESPCache[obj] = nil
 		end
 	end
 end)
