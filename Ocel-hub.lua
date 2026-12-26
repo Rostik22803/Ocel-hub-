@@ -142,17 +142,21 @@ end
 local function getCharacterArmor(char)
 	if not char then return {} end
 	local armors = {}
-	for _, attr in ipairs({"Helmet", "Chestplate", "Armor", "Legs", "Boots", "HeadArmor", "BodyArmor"}) do
-		local v = char:GetAttribute(attr)
-		if v and v ~= "" and v ~= false then table.insert(armors, tostring(v)) end
+	for k, v in pairs(char:GetAttributes()) do
+		if v and v ~= "" and v ~= false then
+			local kl = string.lower(k)
+			if string.find(kl, "armor") or string.find(kl, "helmet") or string.find(kl, "head") or string.find(kl, "chest") or string.find(kl, "legs") or string.find(kl, "vest") then
+				table.insert(armors, tostring(v))
+			end
+		end
 	end
-	if #armors == 0 then
-		for _, child in ipairs(char:GetChildren()) do
-			if child:IsA("Accessory") or child:IsA("Model") then
-				local n = string.lower(child.Name)
-				if string.find(n, "armor") or string.find(n, "helmet") or string.find(n, "vest") or string.find(n, "hazmat") then
-					table.insert(armors, child.Name)
-				end
+	for _, child in ipairs(char:GetChildren()) do
+		if child:IsA("Accessory") or child:IsA("Model") or child:IsA("Folder") then
+			local n = string.lower(child.Name)
+			if n ~= "clothing" and (string.find(n, "armor") or string.find(n, "helmet") or string.find(n, "vest") or string.find(n, "hazmat") or string.find(n, "mask") or string.find(n, "plate") or string.find(n, "kilt")) then
+				table.insert(armors, child.Name)
+			elseif getIcon(child.Name) ~= "" and child.Name ~= getCharacterWeapon(char) then
+				table.insert(armors, child.Name)
 			end
 		end
 	end
@@ -607,8 +611,37 @@ addToggle(pCHAMS, "Enemy Chams", State.Chams.EnemyEnabled, function(v)
 	end
 end)
 
--- Bot / NPC ESP Loop
+-- Cached Bot / NPC ESP Loop (Zero Lag)
+local BotList = {}
 local BotESPCache = {}
+
+local function tryRegisterBot(obj)
+	if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+		if obj:FindFirstChildOfClass("Humanoid") and obj:FindFirstChild("HumanoidRootPart") then
+			BotList[obj] = true
+		end
+	end
+end
+
+for _, obj in ipairs(Workspace:GetDescendants()) do tryRegisterBot(obj) end
+Workspace.DescendantAdded:Connect(function(obj)
+	if obj:IsA("Model") then
+		task.defer(function() tryRegisterBot(obj) end)
+	elseif obj:IsA("Humanoid") and obj.Parent then
+		tryRegisterBot(obj.Parent)
+	end
+end)
+Workspace.DescendantRemoving:Connect(function(obj)
+	if BotList[obj] then
+		BotList[obj] = nil
+		if BotESPCache[obj] then
+			BotESPCache[obj].box:Remove()
+			BotESPCache[obj].txt:Remove()
+			BotESPCache[obj] = nil
+		end
+	end
+end)
+
 RunService.RenderStepped:Connect(function()
 	if not State.ESP.BotESP then
 		for _, b in pairs(BotESPCache) do
@@ -616,40 +649,33 @@ RunService.RenderStepped:Connect(function()
 		end
 		return
 	end
-	local seen = {}
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
-			local hum = obj:FindFirstChildOfClass("Humanoid")
-			local hrp = obj:FindFirstChild("HumanoidRootPart")
-			if hum and hum.Health > 0 and hrp then
-				seen[obj] = true
-				if not BotESPCache[obj] then
-					local bx = Drawing.new("Square"); bx.Thickness = 1; bx.Color = Color3.fromRGB(255, 200, 80); bx.Filled = false
-					local tx = Drawing.new("Text"); tx.Size = 12; tx.Center = true; tx.Outline = true; tx.Color = Color3.fromRGB(255, 200, 80)
-					BotESPCache[obj] = {box = bx, txt = tx}
-				end
-				local bc = BotESPCache[obj]
-				local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
-				local tp, ot = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.5, 0))
-				local bp, ob = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.8, 0))
-				if dist <= State.ESP.MaxDistance and (ot or ob) and tp.Z > 0 and bp.Z > 0 then
-					local h = math.max(10, math.abs(bp.Y - tp.Y))
-					local w = h * 0.6
-					bc.box.Size = Vector2.new(w, h)
-					bc.box.Position = Vector2.new(tp.X - w / 2, math.min(tp.Y, bp.Y))
-					bc.box.Visible = true
-					bc.txt.Text = string.format("[BOT] %s [%dm]", obj.Name, math.floor(dist))
-					bc.txt.Position = Vector2.new(tp.X, math.min(tp.Y, bp.Y) - 15)
-					bc.txt.Visible = true
-				else
-					bc.box.Visible = false; bc.txt.Visible = false
-				end
+	for obj, _ in pairs(BotList) do
+		local hum = obj:FindFirstChildOfClass("Humanoid")
+		local hrp = obj:FindFirstChild("HumanoidRootPart")
+		if hum and hum.Health > 0 and hrp then
+			if not BotESPCache[obj] then
+				local bx = Drawing.new("Square"); bx.Thickness = 1; bx.Color = Color3.fromRGB(255, 200, 80); bx.Filled = false
+				local tx = Drawing.new("Text"); tx.Size = 12; tx.Center = true; tx.Outline = true; tx.Color = Color3.fromRGB(255, 200, 80)
+				BotESPCache[obj] = {box = bx, txt = tx}
 			end
-		end
-	end
-	for obj, bc in pairs(BotESPCache) do
-		if not seen[obj] then
-			bc.box:Remove(); bc.txt:Remove(); BotESPCache[obj] = nil
+			local bc = BotESPCache[obj]
+			local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+			local tp, ot = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.5, 0))
+			local bp, ob = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.8, 0))
+			if dist <= State.ESP.MaxDistance and (ot or ob) and tp.Z > 0 and bp.Z > 0 then
+				local h = math.max(10, math.abs(bp.Y - tp.Y))
+				local w = h * 0.6
+				bc.box.Size = Vector2.new(w, h)
+				bc.box.Position = Vector2.new(tp.X - w / 2, math.min(tp.Y, bp.Y))
+				bc.box.Visible = true
+				bc.txt.Text = string.format("[BOT] %s [%dm]", obj.Name, math.floor(dist))
+				bc.txt.Position = Vector2.new(tp.X, math.min(tp.Y, bp.Y) - 15)
+				bc.txt.Visible = true
+			else
+				bc.box.Visible = false; bc.txt.Visible = false
+			end
+		elseif BotESPCache[obj] then
+			BotESPCache[obj].box.Visible = false; BotESPCache[obj].txt.Visible = false
 		end
 	end
 end)
@@ -824,13 +850,14 @@ local function drawTracer(origin, endPos)
 	end)
 end
 
--- Delta-Safe Silent Aim via Ballistics.Spread + No Spread + Tracer
+-- Delta-Safe Silent Aim via Ballistics.Spread + Camera Micro-Sync + Tracer
 if Ballistics and type(Ballistics) == "table" and Ballistics.Spread then
 	local oldSpread = Ballistics.Spread
 	Ballistics.Spread = function(dir, seed, count, angle)
 		local target = State.Aim.SilentAim and getClosestTarget() or nil
 		if target then
 			local aimDir = (target.Position - Camera.CFrame.Position).Unit
+			Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, target.Position)
 			drawTracer(Camera.CFrame.Position, target.Position)
 			local out = {}
 			for i = 1, (count or 1) do out[i] = aimDir end
@@ -941,33 +968,47 @@ local wasFreecam = false
 local hudTimer = 0
 
 -- Fullbright & Custom Fog (Post-RenderStep + Heartbeat override)
+local OcelCC = Lighting:FindFirstChild("OcelFullbrightCC") or Instance.new("ColorCorrectionEffect")
+OcelCC.Name = "OcelFullbrightCC"
+OcelCC.Enabled = false
+OcelCC.Brightness = 0.35
+OcelCC.Contrast = 0.05
+OcelCC.Parent = Lighting
+
+local SavedAtmospheres = {}
 local function applyLightingOverride()
 	if State.Misc.Fullbright then
+		OcelCC.Enabled = true
+		OcelCC.TintColor = State.Misc.FullbrightColor
 		Lighting.Ambient = State.Misc.FullbrightColor
 		Lighting.OutdoorAmbient = State.Misc.FullbrightColor
-		Lighting.ColorShift_Top = State.Misc.FullbrightColor
-		Lighting.ColorShift_Bottom = State.Misc.FullbrightColor
 		Lighting.Brightness = 3
 		Lighting.ExposureCompensation = 1.5
 		Lighting.ClockTime = 14
 		Lighting.GlobalShadows = false
 		for _, child in ipairs(Lighting:GetChildren()) do
-			if child:IsA("ColorCorrectionEffect") or child:IsA("DepthOfFieldEffect") then
+			if child ~= OcelCC and (child:IsA("ColorCorrectionEffect") or child:IsA("DepthOfFieldEffect")) then
 				child.Enabled = false
 			end
 		end
+	else
+		OcelCC.Enabled = false
 	end
 	if State.Misc.CustomFog then
+		for _, child in ipairs(Lighting:GetChildren()) do
+			if child:IsA("Atmosphere") then
+				SavedAtmospheres[child] = true
+				child.Parent = nil
+			end
+		end
 		Lighting.FogColor = State.Misc.FogColor
 		Lighting.FogEnd = State.Misc.FogEnd
 		Lighting.FogStart = 0
-		for _, child in ipairs(Lighting:GetChildren()) do
-			if child:IsA("Atmosphere") then
-				child.Density = 0
-				child.Haze = 0
-				child.Glare = 0
-			end
+	else
+		for atm, _ in pairs(SavedAtmospheres) do
+			if atm then atm.Parent = Lighting end
 		end
+		table.clear(SavedAtmospheres)
 	end
 end
 
@@ -1212,8 +1253,37 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
--- Bot / NPC ESP Loop
+-- Cached Bot / NPC ESP Loop (Zero Lag)
+local BotList = {}
 local BotESPCache = {}
+
+local function tryRegisterBot(obj)
+	if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
+		if obj:FindFirstChildOfClass("Humanoid") and obj:FindFirstChild("HumanoidRootPart") then
+			BotList[obj] = true
+		end
+	end
+end
+
+for _, obj in ipairs(Workspace:GetDescendants()) do tryRegisterBot(obj) end
+Workspace.DescendantAdded:Connect(function(obj)
+	if obj:IsA("Model") then
+		task.defer(function() tryRegisterBot(obj) end)
+	elseif obj:IsA("Humanoid") and obj.Parent then
+		tryRegisterBot(obj.Parent)
+	end
+end)
+Workspace.DescendantRemoving:Connect(function(obj)
+	if BotList[obj] then
+		BotList[obj] = nil
+		if BotESPCache[obj] then
+			BotESPCache[obj].box:Remove()
+			BotESPCache[obj].txt:Remove()
+			BotESPCache[obj] = nil
+		end
+	end
+end)
+
 RunService.RenderStepped:Connect(function()
 	if not State.ESP.BotESP then
 		for _, b in pairs(BotESPCache) do
@@ -1221,40 +1291,33 @@ RunService.RenderStepped:Connect(function()
 		end
 		return
 	end
-	local seen = {}
-	for _, obj in ipairs(Workspace:GetDescendants()) do
-		if obj:IsA("Model") and not Players:GetPlayerFromCharacter(obj) then
-			local hum = obj:FindFirstChildOfClass("Humanoid")
-			local hrp = obj:FindFirstChild("HumanoidRootPart")
-			if hum and hum.Health > 0 and hrp then
-				seen[obj] = true
-				if not BotESPCache[obj] then
-					local bx = Drawing.new("Square"); bx.Thickness = 1; bx.Color = Color3.fromRGB(255, 200, 80); bx.Filled = false
-					local tx = Drawing.new("Text"); tx.Size = 12; tx.Center = true; tx.Outline = true; tx.Color = Color3.fromRGB(255, 200, 80)
-					BotESPCache[obj] = {box = bx, txt = tx}
-				end
-				local bc = BotESPCache[obj]
-				local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
-				local tp, ot = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.5, 0))
-				local bp, ob = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.8, 0))
-				if dist <= State.ESP.MaxDistance and (ot or ob) and tp.Z > 0 and bp.Z > 0 then
-					local h = math.max(10, math.abs(bp.Y - tp.Y))
-					local w = h * 0.6
-					bc.box.Size = Vector2.new(w, h)
-					bc.box.Position = Vector2.new(tp.X - w / 2, math.min(tp.Y, bp.Y))
-					bc.box.Visible = true
-					bc.txt.Text = string.format("[BOT] %s [%dm]", obj.Name, math.floor(dist))
-					bc.txt.Position = Vector2.new(tp.X, math.min(tp.Y, bp.Y) - 15)
-					bc.txt.Visible = true
-				else
-					bc.box.Visible = false; bc.txt.Visible = false
-				end
+	for obj, _ in pairs(BotList) do
+		local hum = obj:FindFirstChildOfClass("Humanoid")
+		local hrp = obj:FindFirstChild("HumanoidRootPart")
+		if hum and hum.Health > 0 and hrp then
+			if not BotESPCache[obj] then
+				local bx = Drawing.new("Square"); bx.Thickness = 1; bx.Color = Color3.fromRGB(255, 200, 80); bx.Filled = false
+				local tx = Drawing.new("Text"); tx.Size = 12; tx.Center = true; tx.Outline = true; tx.Color = Color3.fromRGB(255, 200, 80)
+				BotESPCache[obj] = {box = bx, txt = tx}
 			end
-		end
-	end
-	for obj, bc in pairs(BotESPCache) do
-		if not seen[obj] then
-			bc.box:Remove(); bc.txt:Remove(); BotESPCache[obj] = nil
+			local bc = BotESPCache[obj]
+			local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+			local tp, ot = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.5, 0))
+			local bp, ob = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 2.8, 0))
+			if dist <= State.ESP.MaxDistance and (ot or ob) and tp.Z > 0 and bp.Z > 0 then
+				local h = math.max(10, math.abs(bp.Y - tp.Y))
+				local w = h * 0.6
+				bc.box.Size = Vector2.new(w, h)
+				bc.box.Position = Vector2.new(tp.X - w / 2, math.min(tp.Y, bp.Y))
+				bc.box.Visible = true
+				bc.txt.Text = string.format("[BOT] %s [%dm]", obj.Name, math.floor(dist))
+				bc.txt.Position = Vector2.new(tp.X, math.min(tp.Y, bp.Y) - 15)
+				bc.txt.Visible = true
+			else
+				bc.box.Visible = false; bc.txt.Visible = false
+			end
+		elseif BotESPCache[obj] then
+			BotESPCache[obj].box.Visible = false; BotESPCache[obj].txt.Visible = false
 		end
 	end
 end)
