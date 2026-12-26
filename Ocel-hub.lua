@@ -1,4 +1,4 @@
--- Ocel-hub | Mobile Minimalist B&W | Roblox Luau
+-- Ocel-hub | Mobile Minimalist B&W | Delta-Safe | Roblox Luau
 -- Target: Scripts_108902722185264 (IconConfig, Ballistics, ItemConfig, Viewmodel)
 
 local Players = game:GetService("Players")
@@ -12,7 +12,6 @@ local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
--- Safe parent for GUI
 local function getGuiParent()
 	local ok, res = pcall(function()
 		return gethui and gethui() or CoreGui
@@ -20,31 +19,21 @@ local function getGuiParent()
 	return (ok and res) or LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Game Modules (IconConfig, Ballistics, ItemConfig)
-local IconConfig = {}
-local Ballistics = nil
-local ItemConfig = nil
-
+-- Game Modules
+local IconConfig, Ballistics, ItemConfig = {}, nil, nil
 pcall(function()
 	local shared = ReplicatedStorage:FindFirstChild("Shared")
 	if shared then
 		local cfg = shared:FindFirstChild("Config")
-		if cfg and cfg:FindFirstChild("IconConfig") then
-			IconConfig = require(cfg.IconConfig)
-		end
-		if cfg and cfg:FindFirstChild("ItemConfig") then
-			ItemConfig = require(cfg.ItemConfig)
-		end
-		if shared:FindFirstChild("Ballistics") then
-			Ballistics = require(shared.Ballistics)
-		end
+		if cfg and cfg:FindFirstChild("IconConfig") then IconConfig = require(cfg.IconConfig) end
+		if cfg and cfg:FindFirstChild("ItemConfig") then ItemConfig = require(cfg.ItemConfig) end
+		if shared:FindFirstChild("Ballistics") then Ballistics = require(shared.Ballistics) end
 	end
 end)
 
 -- State
 local State = {
 	MenuOpen = true,
-	ActiveTab = "ESP",
 	ESP = {
 		Enabled = false,
 		TeamCheck = false,
@@ -52,12 +41,11 @@ local State = {
 		Skeleton = true,
 		Names = true,
 		Health = true,
-		Distance = true,
 		WeaponText = true,
 		WeaponIcon = true,
 		ArmorText = true,
 		ArmorIcon = true,
-		MaxDistance = 1000,
+		MaxDistance = 1200,
 	},
 	Aim = {
 		Enabled = false,
@@ -67,13 +55,13 @@ local State = {
 		FOV = 140,
 		ShowFOV = true,
 		Smoothness = 0.25,
-		TargetPart = "Head", -- Head / HumanoidRootPart
+		TargetPart = "Head",
 	},
 	Chams = {
 		EnemyEnabled = false,
+		EnemyHighlight = false,
 		EnemyColor = Color3.fromRGB(255, 255, 255),
-		EnemyOutline = Color3.fromRGB(0, 0, 0),
-		EnemyMaterial = Enum.Material.ForceField,
+		EnemyMaterial = Enum.Material.Neon,
 
 		HandsEnabled = false,
 		HandsColor = Color3.fromRGB(200, 200, 200),
@@ -96,6 +84,8 @@ local State = {
 		FOVValue = 90,
 		Freecam = false,
 		FreecamSpeed = 1.5,
+		PlayerListHUD = true,
+		SpectatorHUD = true,
 	},
 	QuickButtons = {
 		Aim = true,
@@ -111,9 +101,7 @@ local function getIcon(itemName)
 	local key = string.lower(tostring(itemName)):gsub("%s+", "_")
 	if IconConfig[key] then return IconConfig[key] end
 	for k, v in pairs(IconConfig) do
-		if string.find(key, k, 1, true) or string.find(k, key, 1, true) then
-			return v
-		end
+		if string.find(key, k, 1, true) or string.find(k, key, 1, true) then return v end
 	end
 	return ""
 end
@@ -121,9 +109,7 @@ end
 local function isEnemy(player)
 	if player == LocalPlayer then return false end
 	if State.ESP.TeamCheck or State.Aim.TeamCheck then
-		if LocalPlayer.Team and player.Team and LocalPlayer.Team == player.Team then
-			return false
-		end
+		if LocalPlayer.Team and player.Team and LocalPlayer.Team == player.Team then return false end
 	end
 	return true
 end
@@ -142,9 +128,7 @@ local function getCharacterArmor(char)
 	local armors = {}
 	for _, attr in ipairs({"Helmet", "Chestplate", "Armor", "Legs", "Boots", "HeadArmor", "BodyArmor"}) do
 		local v = char:GetAttribute(attr)
-		if v and v ~= "" and v ~= false then
-			table.insert(armors, tostring(v))
-		end
+		if v and v ~= "" and v ~= false then table.insert(armors, tostring(v)) end
 	end
 	if #armors == 0 then
 		for _, child in ipairs(char:GetChildren()) do
@@ -177,9 +161,7 @@ local function makeDraggable(frame, handle)
 			dragStart = input.Position
 			startPos = frame.Position
 			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
 			end)
 		end
 	end)
@@ -191,7 +173,7 @@ local function makeDraggable(frame, handle)
 	end)
 end
 
--- Toggle Pill (Always visible to hide/open)
+-- Toggle Pill
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Name = "OcelToggle"
 ToggleBtn.Size = UDim2.new(0, 74, 0, 32)
@@ -209,6 +191,33 @@ tStroke.Color = Color3.fromRGB(255, 255, 255)
 tStroke.Thickness = 1
 makeDraggable(ToggleBtn)
 
+-- HUD: Player List & Spectator Indicator
+local HudFrame = Instance.new("Frame")
+HudFrame.Size = UDim2.new(0, 175, 0, 110)
+HudFrame.Position = UDim2.new(0, 16, 0, 120)
+HudFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+HudFrame.BackgroundTransparency = 0.25
+HudFrame.BorderSizePixel = 0
+HudFrame.Parent = ScreenGui
+Instance.new("UICorner", HudFrame).CornerRadius = UDim.new(0, 6)
+local hStroke = Instance.new("UIStroke", HudFrame)
+hStroke.Color = Color3.fromRGB(80, 80, 80)
+hStroke.Thickness = 1
+makeDraggable(HudFrame)
+
+local HudText = Instance.new("TextLabel")
+HudText.Size = UDim2.new(1, -12, 1, -10)
+HudText.Position = UDim2.new(0, 6, 0, 5)
+HudText.BackgroundTransparency = 1
+HudText.TextColor3 = Color3.fromRGB(240, 240, 240)
+HudText.Font = Enum.Font.Code
+HudText.TextSize = 11
+HudText.TextXAlignment = Enum.TextXAlignment.Left
+HudText.TextYAlignment = Enum.TextYAlignment.Top
+HudText.TextWrapped = true
+HudText.Text = "Players: 0 | Near: 0\nSpectators: 0"
+HudText.Parent = HudFrame
+
 -- Main Window
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
@@ -223,7 +232,6 @@ local mStroke = Instance.new("UIStroke", MainFrame)
 mStroke.Color = Color3.fromRGB(255, 255, 255)
 mStroke.Thickness = 1
 
--- Header
 local Header = Instance.new("Frame")
 Header.Size = UDim2.new(1, 0, 0, 36)
 Header.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
@@ -261,7 +269,6 @@ end
 ToggleBtn.MouseButton1Click:Connect(toggleMenu)
 CloseBtn.MouseButton1Click:Connect(toggleMenu)
 
--- Tab Bar
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -16, 0, 28)
 TabBar.Position = UDim2.new(0, 8, 0, 42)
@@ -271,15 +278,13 @@ local tabLayout = Instance.new("UIListLayout", TabBar)
 tabLayout.FillDirection = Enum.FillDirection.Horizontal
 tabLayout.Padding = UDim.new(0, 6)
 
--- Content Container
 local ContentArea = Instance.new("Frame")
 ContentArea.Size = UDim2.new(1, -16, 1, -78)
 ContentArea.Position = UDim2.new(0, 8, 0, 74)
 ContentArea.BackgroundTransparency = 1
 ContentArea.Parent = MainFrame
 
-local Pages = {}
-local TabButtons = {}
+local Pages, TabButtons = {}, {}
 
 local function createTab(name)
 	local btn = Instance.new("TextButton")
@@ -305,16 +310,13 @@ local function createTab(name)
 	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	page.Visible = false
 	page.Parent = ContentArea
-
 	local layout = Instance.new("UIListLayout", page)
 	layout.Padding = UDim.new(0, 6)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 	Pages[name] = page
 	TabButtons[name] = {btn = btn, stroke = st}
-
 	btn.MouseButton1Click:Connect(function()
-		State.ActiveTab = name
 		for tName, p in pairs(Pages) do
 			p.Visible = (tName == name)
 			local tb = TabButtons[tName]
@@ -332,7 +334,6 @@ local function createTab(name)
 	return page
 end
 
--- UI Controls Builders
 local function addToggle(page, label, initial, callback)
 	local row = Instance.new("Frame")
 	row.Size = UDim2.new(1, -4, 0, 32)
@@ -401,8 +402,7 @@ local function addSlider(page, label, min, max, initial, step, callback)
 	Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 4)
 
 	local fill = Instance.new("Frame")
-	local pct = math.clamp((initial - min) / (max - min), 0, 1)
-	fill.Size = UDim2.new(pct, 0, 1, 0)
+	fill.Size = UDim2.new(math.clamp((initial - min) / (max - min), 0, 1), 0, 1, 0)
 	fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	fill.Parent = bar
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 4)
@@ -419,19 +419,14 @@ local function addSlider(page, label, min, max, initial, step, callback)
 	end
 	bar.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			update(i.Position.X)
+			dragging = true; update(i.Position.X)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			dragging = false
-		end
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
 	end)
 	UserInputService.InputChanged:Connect(function(i)
-		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			update(i.Position.X)
-		end
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.X) end
 	end)
 end
 
@@ -472,25 +467,24 @@ local function addCycle(page, label, options, initialIdx, callback)
 	end)
 end
 
--- Create Tabs
+-- Tabs
 local pESP = createTab("ESP")
 local pAIM = createTab("AIM")
 local pCHAMS = createTab("CHAMS")
 local pMISC = createTab("MISC")
 local pUI = createTab("UI")
 
--- Activate first tab
 TabButtons["ESP"].btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 TabButtons["ESP"].btn.TextColor3 = Color3.fromRGB(0, 0, 0)
 TabButtons["ESP"].stroke.Color = Color3.fromRGB(255, 255, 255)
 pESP.Visible = true
 
--- Populate ESP
+-- ESP Tab
 local setESPEnabled = addToggle(pESP, "ESP Enabled", State.ESP.Enabled, function(v) State.ESP.Enabled = v end)
 addToggle(pESP, "Team Check", State.ESP.TeamCheck, function(v) State.ESP.TeamCheck = v end)
 addToggle(pESP, "Boxes", State.ESP.Boxes, function(v) State.ESP.Boxes = v end)
 addToggle(pESP, "Skeleton", State.ESP.Skeleton, function(v) State.ESP.Skeleton = v end)
-addToggle(pESP, "Names & Distance", State.ESP.Names, function(v) State.ESP.Names = v; State.ESP.Distance = v end)
+addToggle(pESP, "Names & Distance", State.ESP.Names, function(v) State.ESP.Names = v end)
 addToggle(pESP, "Health Bar", State.ESP.Health, function(v) State.ESP.Health = v end)
 addToggle(pESP, "Weapon Text", State.ESP.WeaponText, function(v) State.ESP.WeaponText = v end)
 addToggle(pESP, "Weapon Photo (Icon)", State.ESP.WeaponIcon, function(v) State.ESP.WeaponIcon = v end)
@@ -498,9 +492,9 @@ addToggle(pESP, "Armor Text", State.ESP.ArmorText, function(v) State.ESP.ArmorTe
 addToggle(pESP, "Armor Photo (Icon)", State.ESP.ArmorIcon, function(v) State.ESP.ArmorIcon = v end)
 addSlider(pESP, "Max Distance", 100, 2500, State.ESP.MaxDistance, 50, function(v) State.ESP.MaxDistance = v end)
 
--- Populate AIM
+-- AIM Tab
 local setAimEnabled = addToggle(pAIM, "Aimbot (Camera)", State.Aim.Enabled, function(v) State.Aim.Enabled = v end)
-local setSilentEnabled = addToggle(pAIM, "Silent Aim", State.Aim.SilentAim, function(v) State.Aim.SilentAim = v end)
+local setSilentEnabled = addToggle(pAIM, "Silent Aim (Safe)", State.Aim.SilentAim, function(v) State.Aim.SilentAim = v end)
 addToggle(pAIM, "Team Check", State.Aim.TeamCheck, function(v) State.Aim.TeamCheck = v end)
 addToggle(pAIM, "Visible Check", State.Aim.VisibleCheck, function(v) State.Aim.VisibleCheck = v end)
 addToggle(pAIM, "Show FOV Circle", State.Aim.ShowFOV, function(v) State.Aim.ShowFOV = v end)
@@ -508,7 +502,6 @@ addSlider(pAIM, "FOV Radius", 30, 400, State.Aim.FOV, 5, function(v) State.Aim.F
 addSlider(pAIM, "Smoothness", 0.05, 1, State.Aim.Smoothness, 0.05, function(v) State.Aim.Smoothness = v end)
 addCycle(pAIM, "Target Part", {"Head", "HumanoidRootPart"}, 1, function(v) State.Aim.TargetPart = v end)
 
--- Color & Material Presets for Chams
 local ColorPresets = {
 	{name = "White", val = Color3.fromRGB(255, 255, 255)},
 	{name = "Black", val = Color3.fromRGB(15, 15, 15)},
@@ -518,24 +511,91 @@ local ColorPresets = {
 	{name = "Green", val = Color3.fromRGB(80, 255, 120)},
 }
 local MatPresets = {
-	{name = "ForceField", val = Enum.Material.ForceField},
 	{name = "Neon", val = Enum.Material.Neon},
+	{name = "ForceField", val = Enum.Material.ForceField},
 	{name = "Glass", val = Enum.Material.Glass},
 	{name = "SmoothPlastic", val = Enum.Material.SmoothPlastic},
 }
 
--- Populate CHAMS
-addToggle(pCHAMS, "Enemy Chams", State.Chams.EnemyEnabled, function(v) State.Chams.EnemyEnabled = v end)
+-- Chams Restore Cache
+local OrigPartProps = setmetatable({}, {__mode = "k"})
+local function saveAndApplyCham(part, color, material)
+	if not OrigPartProps[part] then
+		OrigPartProps[part] = {Color = part.Color, Material = part.Material}
+	end
+	part.Color = color
+	part.Material = material
+end
+
+local function restoreChamsInModel(model)
+	if not model then return end
+	for _, p in ipairs(model:GetDescendants()) do
+		if p:IsA("BasePart") and OrigPartProps[p] then
+			p.Color = OrigPartProps[p].Color
+			p.Material = OrigPartProps[p].Material
+			OrigPartProps[p] = nil
+		end
+	end
+end
+
+-- CHAMS Tab
+addToggle(pCHAMS, "Enemy Chams", State.Chams.EnemyEnabled, function(v)
+	State.Chams.EnemyEnabled = v
+	if not v then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr.Character then
+				restoreChamsInModel(plr.Character)
+				local hl = plr.Character:FindFirstChild("OcelCham")
+				if hl then hl:Destroy() end
+			end
+		end
+	end
+end)
+addToggle(pCHAMS, "Enemy Outline (Highlight)", State.Chams.EnemyHighlight, function(v) State.Chams.EnemyHighlight = v end)
 addCycle(pCHAMS, "Enemy Color", ColorPresets, 1, function(v) State.Chams.EnemyColor = v end)
 addCycle(pCHAMS, "Enemy Material", MatPresets, 1, function(v) State.Chams.EnemyMaterial = v end)
-addToggle(pCHAMS, "Hands Chams", State.Chams.HandsEnabled, function(v) State.Chams.HandsEnabled = v end)
-addCycle(pCHAMS, "Hands Color", ColorPresets, 1, function(v) State.Chams.HandsColor = v end)
-addCycle(pCHAMS, "Hands Material", MatPresets, 1, function(v) State.Chams.HandsMaterial = v end)
-addToggle(pCHAMS, "Weapon Chams", State.Chams.WeaponEnabled, function(v) State.Chams.WeaponEnabled = v end)
-addCycle(pCHAMS, "Weapon Color", ColorPresets, 1, function(v) State.Chams.WeaponColor = v end)
-addCycle(pCHAMS, "Weapon Material", MatPresets, 2, function(v) State.Chams.WeaponMaterial = v end)
 
--- Populate MISC
+addToggle(pCHAMS, "Hands Chams", State.Chams.HandsEnabled, function(v)
+	State.Chams.HandsEnabled = v
+	if not v then
+		for _, child in ipairs(Camera:GetChildren()) do
+			if child:IsA("Model") then restoreChamsInModel(child) end
+		end
+	end
+end)
+addCycle(pCHAMS, "Hands Color", ColorPresets, 1, function(v) State.Chams.HandsColor = v end)
+addCycle(pCHAMS, "Hands Material", MatPresets, 2, function(v) State.Chams.HandsMaterial = v end)
+
+addToggle(pCHAMS, "Weapon Chams", State.Chams.WeaponEnabled, function(v)
+	State.Chams.WeaponEnabled = v
+	if not v then
+		for _, child in ipairs(Camera:GetChildren()) do
+			if child:IsA("Model") then restoreChamsInModel(child) end
+		end
+	end
+end)
+addCycle(pCHAMS, "Weapon Color", ColorPresets, 1, function(v) State.Chams.WeaponColor = v end)
+addCycle(pCHAMS, "Weapon Material", MatPresets, 1, function(v) State.Chams.WeaponMaterial = v end)
+
+-- FPS Boost Function
+local function applyFPSBoost()
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	Lighting.GlobalShadows = false
+	for _, eff in ipairs(Lighting:GetChildren()) do
+		if eff:IsA("PostEffect") then eff.Enabled = false end
+	end
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Beam") then
+			obj.Enabled = false
+		elseif obj:IsA("Decal") or obj:IsA("Texture") then
+			obj.Transparency = 1
+		elseif obj:IsA("BasePart") then
+			obj.CastShadow = false
+		end
+	end
+end
+
+-- MISC Tab
 addToggle(pMISC, "No Recoil", State.Misc.NoRecoil, function(v) State.Misc.NoRecoil = v end)
 addToggle(pMISC, "No Spread", State.Misc.NoSpread, function(v) State.Misc.NoSpread = v end)
 addToggle(pMISC, "Fullbright", State.Misc.Fullbright, function(v) State.Misc.Fullbright = v end)
@@ -545,28 +605,14 @@ addCycle(pMISC, "Fog Color", ColorPresets, 1, function(v) State.Misc.FogColor = 
 addSlider(pMISC, "Fog Distance", 50, 2000, State.Misc.FogEnd, 50, function(v) State.Misc.FogEnd = v end)
 addToggle(pMISC, "FPS Boost", State.Misc.FPSBoost, function(v)
 	State.Misc.FPSBoost = v
-	if v then
-		Lighting.GlobalShadows = false
-		for _, obj in ipairs(Workspace:GetDescendants()) do
-			if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Smoke") or obj:IsA("Fire") then
-				obj.Enabled = false
-			elseif obj:IsA("BasePart") then
-				obj.CastShadow = false
-			end
-		end
-		for _, eff in ipairs(Lighting:GetChildren()) do
-			if eff:IsA("PostEffect") then eff.Enabled = false end
-		end
-	end
+	if v then applyFPSBoost() end
 end)
 addToggle(pMISC, "Custom FOV", State.Misc.CustomFOV, function(v) State.Misc.CustomFOV = v end)
 addSlider(pMISC, "FOV Value", 50, 120, State.Misc.FOVValue, 1, function(v) State.Misc.FOVValue = v end)
-local setFreecamEnabled = addToggle(pMISC, "Freecam", State.Misc.Freecam, function(v) State.Misc.Freecam = v end)
+local setFreecamEnabled = addToggle(pMISC, "Freecam (Mobile+PC)", State.Misc.Freecam, function(v) State.Misc.Freecam = v end)
 addSlider(pMISC, "Freecam Speed", 0.5, 5, State.Misc.FreecamSpeed, 0.25, function(v) State.Misc.FreecamSpeed = v end)
 
--- ==========================================
--- External Quick-Action Floating Buttons
--- ==========================================
+-- Quick Buttons
 local QuickButtonsGui = {}
 local function createQuickButton(key, labelText, defaultPos, getState, setState)
 	local btn = Instance.new("TextButton")
@@ -593,10 +639,7 @@ local function createQuickButton(key, labelText, defaultPos, getState, setState)
 		btn.TextColor3 = active and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(255, 255, 255)
 		st.Color = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(120, 120, 120)
 	end
-	btn.MouseButton1Click:Connect(function()
-		setState(not getState())
-		refresh()
-	end)
+	btn.MouseButton1Click:Connect(function() setState(not getState()); refresh() end)
 	QuickButtonsGui[key] = {btn = btn, refresh = refresh}
 end
 
@@ -605,65 +648,16 @@ createQuickButton("SilentAim", "SILENT", UDim2.new(1, -84, 0.35, 42), function()
 createQuickButton("Freecam", "FREECAM", UDim2.new(1, -84, 0.35, 84), function() return State.Misc.Freecam end, function(v) setFreecamEnabled(v) end)
 createQuickButton("ESP", "ESP", UDim2.new(1, -84, 0.35, 126), function() return State.ESP.Enabled end, function(v) setESPEnabled(v) end)
 
--- Populate UI Tab (toggle external quick buttons)
+-- UI Tab
 addToggle(pUI, "Quick Btn: AIM", State.QuickButtons.Aim, function(v) State.QuickButtons.Aim = v; QuickButtonsGui.Aim.btn.Visible = v end)
 addToggle(pUI, "Quick Btn: SILENT", State.QuickButtons.SilentAim, function(v) State.QuickButtons.SilentAim = v; QuickButtonsGui.SilentAim.btn.Visible = v end)
 addToggle(pUI, "Quick Btn: FREECAM", State.QuickButtons.Freecam, function(v) State.QuickButtons.Freecam = v; QuickButtonsGui.Freecam.btn.Visible = v end)
 addToggle(pUI, "Quick Btn: ESP", State.QuickButtons.ESP, function(v) State.QuickButtons.ESP = v; QuickButtonsGui.ESP.btn.Visible = v end)
+addToggle(pUI, "Player List HUD", State.Misc.PlayerListHUD, function(v) State.Misc.PlayerListHUD = v; HudFrame.Visible = (v or State.Misc.SpectatorHUD) end)
+addToggle(pUI, "Spectator Check HUD", State.Misc.SpectatorHUD, function(v) State.Misc.SpectatorHUD = v; HudFrame.Visible = (v or State.Misc.PlayerListHUD) end)
 
 -- ==========================================
--- No Recoil / No Spread Hooks
--- ==========================================
-if Ballistics and type(Ballistics) == "table" and Ballistics.Spread then
-	local oldSpread = Ballistics.Spread
-	Ballistics.Spread = function(dir, seed, count, angle)
-		if State.Misc.NoSpread then
-			local out = {}
-			for i = 1, (count or 1) do
-				out[i] = dir.Unit
-			end
-			return out
-		end
-		return oldSpread(dir, seed, count, angle)
-	end
-end
-
-if ItemConfig and type(ItemConfig) == "table" then
-	local origStats = {}
-	for k, item in pairs(ItemConfig) do
-		if type(item) == "table" then
-			origStats[k] = {
-				Recoil = item.Recoil,
-				Spread = item.Spread,
-				HipSpread = item.HipSpread,
-				AimSpread = item.AimSpread,
-			}
-		end
-	end
-	RunService.Heartbeat:Connect(function()
-		for k, item in pairs(ItemConfig) do
-			if type(item) == "table" and origStats[k] then
-				if State.Misc.NoRecoil and item.Recoil ~= nil then
-					item.Recoil = 0
-				elseif not State.Misc.NoRecoil and origStats[k].Recoil ~= nil then
-					item.Recoil = origStats[k].Recoil
-				end
-				if State.Misc.NoSpread then
-					if item.Spread ~= nil then item.Spread = 0 end
-					if item.HipSpread ~= nil then item.HipSpread = 0 end
-					if item.AimSpread ~= nil then item.AimSpread = 0 end
-				else
-					if origStats[k].Spread ~= nil then item.Spread = origStats[k].Spread end
-					if origStats[k].HipSpread ~= nil then item.HipSpread = origStats[k].HipSpread end
-					if origStats[k].AimSpread ~= nil then item.AimSpread = origStats[k].AimSpread end
-				end
-			end
-		end
-	end)
-end
-
--- ==========================================
--- Aimbot & Silent Aim
+-- Aimbot & Delta-Safe Silent Aim
 -- ==========================================
 local FOVCircle = Drawing.new("Circle")
 FOVCircle.Color = Color3.fromRGB(255, 255, 255)
@@ -681,7 +675,7 @@ local function getClosestTarget()
 			local part = plr.Character:FindFirstChild(State.Aim.TargetPart) or plr.Character:FindFirstChild("HumanoidRootPart")
 			if hum and hum.Health > 0 and part then
 				local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-				if onScreen then
+				if onScreen and pos.Z > 0 then
 					local dist = (Vector2.new(pos.X, pos.Y) - center).Magnitude
 					if dist < bestDist then
 						if State.Aim.VisibleCheck then
@@ -703,111 +697,103 @@ local function getClosestTarget()
 	return bestPart
 end
 
--- Silent Aim Hook
-if hookmetamethod then
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-		local method = getnamecallmethod()
-		if State.Aim.SilentAim and not checkcaller() and self == Workspace and method == "Raycast" then
-			local args = {...}
-			local origin = args[1]
-			if typeof(origin) == "Vector3" then
-				local target = getClosestTarget()
-				if target then
-					local dir = (target.Position - origin).Unit * (args[2] and args[2].Magnitude or 1000)
-					args[2] = dir
-					return oldNamecall(self, unpack(args))
+-- Delta-Safe Silent Aim via Ballistics.Spread + No Spread
+if Ballistics and type(Ballistics) == "table" and Ballistics.Spread then
+	local oldSpread = Ballistics.Spread
+	Ballistics.Spread = function(dir, seed, count, angle)
+		if State.Aim.SilentAim then
+			local target = getClosestTarget()
+			if target then
+				local aimDir = (target.Position - Camera.CFrame.Position).Unit
+				local out = {}
+				for i = 1, (count or 1) do out[i] = aimDir end
+				return out
+			end
+		end
+		if State.Misc.NoSpread then
+			local out = {}
+			for i = 1, (count or 1) do out[i] = dir.Unit end
+			return out
+		end
+		return oldSpread(dir, seed, count, angle)
+	end
+end
+
+-- No Recoil / No Spread via ItemConfig
+if ItemConfig and type(ItemConfig) == "table" then
+	local origStats = {}
+	for k, item in pairs(ItemConfig) do
+		if type(item) == "table" then
+			origStats[k] = {Recoil = item.Recoil, Spread = item.Spread, HipSpread = item.HipSpread, AimSpread = item.AimSpread}
+		end
+	end
+	RunService.Heartbeat:Connect(function()
+		for k, item in pairs(ItemConfig) do
+			if type(item) == "table" and origStats[k] then
+				if State.Misc.NoRecoil and item.Recoil ~= nil then item.Recoil = 0
+				elseif not State.Misc.NoRecoil and origStats[k].Recoil ~= nil then item.Recoil = origStats[k].Recoil end
+				if State.Misc.NoSpread then
+					if item.Spread ~= nil then item.Spread = 0 end
+					if item.HipSpread ~= nil then item.HipSpread = 0 end
+					if item.AimSpread ~= nil then item.AimSpread = 0 end
+				else
+					if origStats[k].Spread ~= nil then item.Spread = origStats[k].Spread end
+					if origStats[k].HipSpread ~= nil then item.HipSpread = origStats[k].HipSpread end
+					if origStats[k].AimSpread ~= nil then item.AimSpread = origStats[k].AimSpread end
 				end
 			end
 		end
-		return oldNamecall(self, ...)
 	end)
 end
 
 -- ==========================================
--- ESP (Drawing + Icon Billboard/Overlay)
+-- ESP Cache
 -- ==========================================
 local ESPCache = {}
-
 local function createESP(plr)
 	local box = Drawing.new("Square")
-	box.Thickness = 1
-	box.Color = Color3.fromRGB(255, 255, 255)
-	box.Filled = false
-	box.Visible = false
+	box.Thickness = 1; box.Color = Color3.fromRGB(255, 255, 255); box.Filled = false; box.Visible = false
 
 	local nameTxt = Drawing.new("Text")
-	nameTxt.Size = 13
-	nameTxt.Center = true
-	nameTxt.Outline = true
-	nameTxt.Color = Color3.fromRGB(255, 255, 255)
-	nameTxt.Visible = false
+	nameTxt.Size = 13; nameTxt.Center = true; nameTxt.Outline = true; nameTxt.Color = Color3.fromRGB(255, 255, 255); nameTxt.Visible = false
 
 	local infoTxt = Drawing.new("Text")
-	infoTxt.Size = 11
-	infoTxt.Center = true
-	infoTxt.Outline = true
-	infoTxt.Color = Color3.fromRGB(210, 210, 210)
-	infoTxt.Visible = false
+	infoTxt.Size = 11; infoTxt.Center = true; infoTxt.Outline = true; infoTxt.Color = Color3.fromRGB(210, 210, 210); infoTxt.Visible = false
 
 	local hpBar = Drawing.new("Line")
-	hpBar.Thickness = 2
-	hpBar.Visible = false
+	hpBar.Thickness = 2; hpBar.Visible = false
 
 	local bones = {}
 	for i = 1, 14 do
 		local l = Drawing.new("Line")
-		l.Thickness = 1
-		l.Color = Color3.fromRGB(255, 255, 255)
-		l.Visible = false
+		l.Thickness = 1; l.Color = Color3.fromRGB(255, 255, 255); l.Visible = false
 		bones[i] = l
 	end
 
-	-- Weapon & Armor Icon Frame in ScreenGui
 	local iconHolder = Instance.new("Frame")
-	iconHolder.BackgroundTransparency = 1
-	iconHolder.Size = UDim2.new(0, 80, 0, 26)
-	iconHolder.Visible = false
-	iconHolder.Parent = ScreenGui
+	iconHolder.BackgroundTransparency = 1; iconHolder.Size = UDim2.new(0, 80, 0, 26); iconHolder.Visible = false; iconHolder.Parent = ScreenGui
 	local il = Instance.new("UIListLayout", iconHolder)
-	il.FillDirection = Enum.FillDirection.Horizontal
-	il.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	il.Padding = UDim.new(0, 3)
+	il.FillDirection = Enum.FillDirection.Horizontal; il.HorizontalAlignment = Enum.HorizontalAlignment.Center; il.Padding = UDim.new(0, 3)
 
 	local wIcon = Instance.new("ImageLabel")
-	wIcon.Size = UDim2.new(0, 22, 0, 22)
-	wIcon.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
-	wIcon.BackgroundTransparency = 0.3
-	wIcon.Visible = false
-	wIcon.Parent = iconHolder
+	wIcon.Size = UDim2.new(0, 22, 0, 22); wIcon.BackgroundColor3 = Color3.fromRGB(15, 15, 15); wIcon.BackgroundTransparency = 0.3; wIcon.Visible = false; wIcon.Parent = iconHolder
 	Instance.new("UICorner", wIcon).CornerRadius = UDim.new(0, 3)
 
 	local aIcon = Instance.new("ImageLabel")
-	aIcon.Size = UDim2.new(0, 22, 0, 22)
-	aIcon.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
-	aIcon.BackgroundTransparency = 0.3
-	aIcon.Visible = false
-	aIcon.Parent = iconHolder
+	aIcon.Size = UDim2.new(0, 22, 0, 22); aIcon.BackgroundColor3 = Color3.fromRGB(15, 15, 15); aIcon.BackgroundTransparency = 0.3; aIcon.Visible = false; aIcon.Parent = iconHolder
 	Instance.new("UICorner", aIcon).CornerRadius = UDim.new(0, 3)
 
-	ESPCache[plr] = {
-		box = box, nameTxt = nameTxt, infoTxt = infoTxt, hpBar = hpBar, bones = bones,
-		iconHolder = iconHolder, wIcon = wIcon, aIcon = aIcon
-	}
+	ESPCache[plr] = {box = box, nameTxt = nameTxt, infoTxt = infoTxt, hpBar = hpBar, bones = bones, iconHolder = iconHolder, wIcon = wIcon, aIcon = aIcon}
 end
 
 local function removeESP(plr)
 	local c = ESPCache[plr]
 	if not c then return end
-	c.box:Remove()
-	c.nameTxt:Remove()
-	c.infoTxt:Remove()
-	c.hpBar:Remove()
+	c.box:Remove(); c.nameTxt:Remove(); c.infoTxt:Remove(); c.hpBar:Remove()
 	for _, b in ipairs(c.bones) do b:Remove() end
 	c.iconHolder:Destroy()
 	ESPCache[plr] = nil
 end
-
 Players.PlayerRemoving:Connect(removeESP)
 
 local R15Pairs = {
@@ -819,25 +805,11 @@ local R15Pairs = {
 }
 
 -- ==========================================
--- Chams Updater
--- ==========================================
-local function applyChamsToModel(model, enabled, color, material)
-	if not model then return end
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then
-			if enabled then
-				p.Color = color
-				p.Material = material
-			end
-		end
-	end
-end
-
--- ==========================================
 -- Main Render Loop
 -- ==========================================
 local freecamCF = Camera.CFrame
 local wasFreecam = false
+local hudTimer = 0
 
 RunService.RenderStepped:Connect(function(dt)
 	-- FOV Circle
@@ -845,34 +817,50 @@ RunService.RenderStepped:Connect(function(dt)
 	FOVCircle.Radius = State.Aim.FOV
 	FOVCircle.Visible = State.Aim.ShowFOV and (State.Aim.Enabled or State.Aim.SilentAim)
 
-	-- Custom FOV
-	if State.Misc.CustomFOV then
-		Camera.FieldOfView = State.Misc.FOVValue
-	end
+	if State.Misc.CustomFOV then Camera.FieldOfView = State.Misc.FOVValue end
 
-	-- Fullbright
+	-- Fullbright & Custom Fog (with Atmosphere override)
 	if State.Misc.Fullbright then
 		Lighting.Ambient = State.Misc.FullbrightColor
 		Lighting.OutdoorAmbient = State.Misc.FullbrightColor
-		Lighting.Brightness = 2
+		Lighting.Brightness = 2.5
 		Lighting.ClockTime = 14
+		Lighting.GlobalShadows = false
 	end
-
-	-- Custom Fog
 	if State.Misc.CustomFog then
 		Lighting.FogColor = State.Misc.FogColor
 		Lighting.FogEnd = State.Misc.FogEnd
 		Lighting.FogStart = 0
+		for _, child in ipairs(Lighting:GetChildren()) do
+			if child:IsA("Atmosphere") then
+				child.Density = 0.25
+				child.Color = State.Misc.FogColor
+				child.Decay = State.Misc.FogColor
+			end
+		end
 	end
 
-	-- Freecam
+	-- Freecam (Mobile Joystick + PC WASD)
+	local myChar = LocalPlayer.Character
+	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+
 	if State.Misc.Freecam then
 		if not wasFreecam then
 			freecamCF = Camera.CFrame
 			wasFreecam = true
+			if myHRP then myHRP.Anchored = true end
 		end
 		Camera.CameraType = Enum.CameraType.Scriptable
 		local move = Vector3.zero
+		if myHum and myHum.MoveDirection.Magnitude > 0.05 then
+			local md = myHum.MoveDirection
+			local flatLook = Vector3.new(freecamCF.LookVector.X, 0, freecamCF.LookVector.Z)
+			local flatRight = Vector3.new(freecamCF.RightVector.X, 0, freecamCF.RightVector.Z)
+			local fwd = md:Dot(flatLook.Unit)
+			local right = md:Dot(flatRight.Unit)
+			move += freecamCF.LookVector * fwd + freecamCF.RightVector * right
+		end
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += freecamCF.LookVector end
 		if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= freecamCF.LookVector end
 		if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= freecamCF.RightVector end
@@ -880,9 +868,10 @@ RunService.RenderStepped:Connect(function(dt)
 		if UserInputService:IsKeyDown(Enum.KeyCode.E) then move += Vector3.new(0, 1, 0) end
 		if UserInputService:IsKeyDown(Enum.KeyCode.Q) then move -= Vector3.new(0, 1, 0) end
 		freecamCF = freecamCF + move * State.Misc.FreecamSpeed * (dt * 60)
-		Camera.CFrame = freecamCF
+		Camera.CFrame = CFrame.new(freecamCF.Position) * (Camera.CFrame - Camera.CFrame.Position)
 	elseif wasFreecam then
 		wasFreecam = false
+		if myHRP then myHRP.Anchored = false end
 		Camera.CameraType = Enum.CameraType.Custom
 	end
 
@@ -895,7 +884,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- Viewmodel Chams (Hands & Weapon)
+	-- Viewmodel Chams
 	if State.Chams.HandsEnabled or State.Chams.WeaponEnabled then
 		for _, child in ipairs(Camera:GetChildren()) do
 			if child:IsA("Model") then
@@ -904,11 +893,9 @@ RunService.RenderStepped:Connect(function(dt)
 						local n = string.lower(part.Name)
 						local isHand = string.find(n, "arm") or string.find(n, "hand") or string.find(n, "sleeve")
 						if isHand and State.Chams.HandsEnabled then
-							part.Color = State.Chams.HandsColor
-							part.Material = State.Chams.HandsMaterial
+							saveAndApplyCham(part, State.Chams.HandsColor, State.Chams.HandsMaterial)
 						elseif not isHand and State.Chams.WeaponEnabled then
-							part.Color = State.Chams.WeaponColor
-							part.Material = State.Chams.WeaponMaterial
+							saveAndApplyCham(part, State.Chams.WeaponColor, State.Chams.WeaponMaterial)
 						end
 					end
 				end
@@ -916,8 +903,41 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
+	-- HUD Update (every 0.3s)
+	hudTimer += dt
+	local allPlayers = Players:GetPlayers()
+	if hudTimer >= 0.3 then
+		hudTimer = 0
+		local nearCount, specNames = 0, {}
+		for _, plr in ipairs(allPlayers) do
+			if plr ~= LocalPlayer then
+				local ch = plr.Character
+				local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+				if hrp and myHRP and (hrp.Position - myHRP.Position).Magnitude <= 250 then
+					nearCount += 1
+				end
+				local specTarget = plr:GetAttribute("Spectating") or (ch and ch:GetAttribute("Spectating"))
+				if specTarget and tostring(specTarget) == LocalPlayer.Name then
+					table.insert(specNames, plr.Name)
+				end
+			end
+		end
+		local lines = {}
+		if State.Misc.PlayerListHUD then
+			table.insert(lines, string.format("Players: %d | Near(<250m): %d", #allPlayers, nearCount))
+		end
+		if State.Misc.SpectatorHUD then
+			if #specNames > 0 then
+				table.insert(lines, "SPECTATING YOU: " .. table.concat(specNames, ", "))
+			else
+				table.insert(lines, "Spectators: 0")
+			end
+		end
+		HudText.Text = table.concat(lines, "\n")
+	end
+
 	-- ESP & Enemy Chams
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(allPlayers) do
 		if plr ~= LocalPlayer then
 			if not ESPCache[plr] then createESP(plr) end
 			local c = ESPCache[plr]
@@ -927,30 +947,37 @@ RunService.RenderStepped:Connect(function(dt)
 
 			-- Enemy Chams
 			if char and isEnemy(plr) and State.Chams.EnemyEnabled then
-				local hl = char:FindFirstChild("OcelCham") or Instance.new("Highlight")
-				hl.Name = "OcelCham"
-				hl.FillColor = State.Chams.EnemyColor
-				hl.OutlineColor = State.Chams.EnemyOutline
-				hl.FillTransparency = 0.45
-				hl.OutlineTransparency = 0
-				hl.Parent = char
-				applyChamsToModel(char, true, State.Chams.EnemyColor, State.Chams.EnemyMaterial)
-			elseif char and char:FindFirstChild("OcelCham") then
-				char.OcelCham:Destroy()
+				for _, p in ipairs(char:GetDescendants()) do
+					if p:IsA("BasePart") then
+						saveAndApplyCham(p, State.Chams.EnemyColor, State.Chams.EnemyMaterial)
+					end
+				end
+				if State.Chams.EnemyHighlight then
+					local hl = char:FindFirstChild("OcelCham") or Instance.new("Highlight")
+					hl.Name = "OcelCham"
+					hl.FillColor = State.Chams.EnemyColor
+					hl.OutlineColor = Color3.fromRGB(0, 0, 0)
+					hl.FillTransparency = 0.75
+					hl.OutlineTransparency = 0
+					hl.Parent = char
+				elseif char:FindFirstChild("OcelCham") then
+					char.OcelCham:Destroy()
+				end
 			end
 
 			local show = State.ESP.Enabled and isEnemy(plr) and char and hum and hum.Health > 0 and hrp
-			if show then
-				local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
-				if dist > State.ESP.MaxDistance then show = false end
+			if show and (Camera.CFrame.Position - hrp.Position).Magnitude > State.ESP.MaxDistance then
+				show = false
 			end
 
 			if show then
-				local pos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
-				if onScreen then
-					local scale = 1 / (pos.Z * math.tan(math.rad(Camera.FieldOfView / 2)) * 2) * Camera.ViewportSize.Y
-					local w, h = math.max(18, scale * 2.2), math.max(28, scale * 3.2)
-					local x, y = pos.X - w / 2, pos.Y - h / 2
+				local topPos, onTop = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.8, 0))
+				local botPos, onBot = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.2, 0))
+				if (onTop or onBot) and topPos.Z > 0 and botPos.Z > 0 then
+					local h = math.max(12, math.abs(botPos.Y - topPos.Y))
+					local w = h * 0.58
+					local x = topPos.X - w / 2
+					local y = math.min(topPos.Y, botPos.Y)
 
 					c.box.Visible = State.ESP.Boxes
 					c.box.Size = Vector2.new(w, h)
@@ -958,7 +985,7 @@ RunService.RenderStepped:Connect(function(dt)
 
 					c.nameTxt.Visible = State.ESP.Names
 					c.nameTxt.Text = string.format("%s [%dm]", plr.Name, math.floor((Camera.CFrame.Position - hrp.Position).Magnitude))
-					c.nameTxt.Position = Vector2.new(pos.X, y - 16)
+					c.nameTxt.Position = Vector2.new(topPos.X, y - 16)
 
 					if State.ESP.Health then
 						local hpPct = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
@@ -970,7 +997,6 @@ RunService.RenderStepped:Connect(function(dt)
 						c.hpBar.Visible = false
 					end
 
-					-- Weapon & Armor text + icons
 					local wep = getCharacterWeapon(char)
 					local armors = getCharacterArmor(char)
 					local infoParts = {}
@@ -978,34 +1004,27 @@ RunService.RenderStepped:Connect(function(dt)
 					if State.ESP.ArmorText and #armors > 0 then table.insert(infoParts, table.concat(armors, ", ")) end
 					c.infoTxt.Visible = #infoParts > 0
 					c.infoTxt.Text = table.concat(infoParts, " | ")
-					c.infoTxt.Position = Vector2.new(pos.X, y + h + 4)
+					c.infoTxt.Position = Vector2.new(topPos.X, y + h + 4)
 
 					local wImg = (State.ESP.WeaponIcon and wep) and getIcon(wep) or ""
 					local aImg = (State.ESP.ArmorIcon and #armors > 0) and getIcon(armors[1]) or ""
-					c.wIcon.Image = wImg
-					c.wIcon.Visible = (wImg ~= "")
-					c.aIcon.Image = aImg
-					c.aIcon.Visible = (aImg ~= "")
+					c.wIcon.Image = wImg; c.wIcon.Visible = (wImg ~= "")
+					c.aIcon.Image = aImg; c.aIcon.Visible = (aImg ~= "")
 					c.iconHolder.Visible = (c.wIcon.Visible or c.aIcon.Visible)
-					c.iconHolder.Position = UDim2.new(0, pos.X - 40, 0, y + h + 18)
+					c.iconHolder.Position = UDim2.new(0, topPos.X - 40, 0, y + h + 18)
 
-					-- Skeleton
 					if State.ESP.Skeleton then
 						for i, pair in ipairs(R15Pairs) do
 							local p1, p2 = char:FindFirstChild(pair[1]), char:FindFirstChild(pair[2])
 							if p1 and p2 then
 								local v1, o1 = Camera:WorldToViewportPoint(p1.Position)
 								local v2, o2 = Camera:WorldToViewportPoint(p2.Position)
-								if o1 and o2 then
+								if o1 and o2 and v1.Z > 0 and v2.Z > 0 then
 									c.bones[i].From = Vector2.new(v1.X, v1.Y)
 									c.bones[i].To = Vector2.new(v2.X, v2.Y)
 									c.bones[i].Visible = true
-								else
-									c.bones[i].Visible = false
-								end
-							else
-								c.bones[i].Visible = false
-							end
+								else c.bones[i].Visible = false end
+							else c.bones[i].Visible = false end
 						end
 					else
 						for _, b in ipairs(c.bones) do b.Visible = false end
