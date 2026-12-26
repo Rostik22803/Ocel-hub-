@@ -84,6 +84,7 @@ local State = {
 		FOVValue = 90,
 		Freecam = false,
 		FreecamSpeed = 1.5,
+		BulletTracer = false,
 		PlayerListHUD = true,
 		SpectatorHUD = true,
 	},
@@ -191,9 +192,32 @@ tStroke.Color = Color3.fromRGB(255, 255, 255)
 tStroke.Thickness = 1
 makeDraggable(ToggleBtn)
 
--- HUD: Player List & Spectator Indicator
+-- HUD: Center Player Counter & Side Spectator Indicator
+local CenterHud = Instance.new("Frame")
+CenterHud.Size = UDim2.new(0, 180, 0, 26)
+CenterHud.Position = UDim2.new(0.5, -90, 0, 8)
+CenterHud.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+CenterHud.BackgroundTransparency = 0.25
+CenterHud.BorderSizePixel = 0
+CenterHud.Parent = ScreenGui
+Instance.new("UICorner", CenterHud).CornerRadius = UDim.new(0, 6)
+local chStroke = Instance.new("UIStroke", CenterHud)
+chStroke.Color = Color3.fromRGB(80, 80, 80)
+chStroke.Thickness = 1
+makeDraggable(CenterHud)
+
+local CenterHudText = Instance.new("TextLabel")
+CenterHudText.Size = UDim2.new(1, -10, 1, 0)
+CenterHudText.Position = UDim2.new(0, 5, 0, 0)
+CenterHudText.BackgroundTransparency = 1
+CenterHudText.TextColor3 = Color3.fromRGB(240, 240, 240)
+CenterHudText.Font = Enum.Font.Code
+CenterHudText.TextSize = 11
+CenterHudText.Text = "Players: 0 | Near: 0"
+CenterHudText.Parent = CenterHud
+
 local HudFrame = Instance.new("Frame")
-HudFrame.Size = UDim2.new(0, 175, 0, 110)
+HudFrame.Size = UDim2.new(0, 175, 0, 44)
 HudFrame.Position = UDim2.new(0, 16, 0, 120)
 HudFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
 HudFrame.BackgroundTransparency = 0.25
@@ -206,8 +230,8 @@ hStroke.Thickness = 1
 makeDraggable(HudFrame)
 
 local HudText = Instance.new("TextLabel")
-HudText.Size = UDim2.new(1, -12, 1, -10)
-HudText.Position = UDim2.new(0, 6, 0, 5)
+HudText.Size = UDim2.new(1, -12, 1, -8)
+HudText.Position = UDim2.new(0, 6, 0, 4)
 HudText.BackgroundTransparency = 1
 HudText.TextColor3 = Color3.fromRGB(240, 240, 240)
 HudText.Font = Enum.Font.Code
@@ -215,7 +239,7 @@ HudText.TextSize = 11
 HudText.TextXAlignment = Enum.TextXAlignment.Left
 HudText.TextYAlignment = Enum.TextYAlignment.Top
 HudText.TextWrapped = true
-HudText.Text = "Players: 0 | Near: 0\nSpectators: 0"
+HudText.Text = "Spectators: 0"
 HudText.Parent = HudFrame
 
 -- Main Window
@@ -611,6 +635,7 @@ addToggle(pMISC, "Custom FOV", State.Misc.CustomFOV, function(v) State.Misc.Cust
 addSlider(pMISC, "FOV Value", 50, 120, State.Misc.FOVValue, 1, function(v) State.Misc.FOVValue = v end)
 local setFreecamEnabled = addToggle(pMISC, "Freecam (Mobile+PC)", State.Misc.Freecam, function(v) State.Misc.Freecam = v end)
 addSlider(pMISC, "Freecam Speed", 0.5, 5, State.Misc.FreecamSpeed, 0.25, function(v) State.Misc.FreecamSpeed = v end)
+addToggle(pMISC, "Bullet Tracer", State.Misc.BulletTracer, function(v) State.Misc.BulletTracer = v end)
 
 -- Quick Buttons
 local QuickButtonsGui = {}
@@ -653,8 +678,8 @@ addToggle(pUI, "Quick Btn: AIM", State.QuickButtons.Aim, function(v) State.Quick
 addToggle(pUI, "Quick Btn: SILENT", State.QuickButtons.SilentAim, function(v) State.QuickButtons.SilentAim = v; QuickButtonsGui.SilentAim.btn.Visible = v end)
 addToggle(pUI, "Quick Btn: FREECAM", State.QuickButtons.Freecam, function(v) State.QuickButtons.Freecam = v; QuickButtonsGui.Freecam.btn.Visible = v end)
 addToggle(pUI, "Quick Btn: ESP", State.QuickButtons.ESP, function(v) State.QuickButtons.ESP = v; QuickButtonsGui.ESP.btn.Visible = v end)
-addToggle(pUI, "Player List HUD", State.Misc.PlayerListHUD, function(v) State.Misc.PlayerListHUD = v; HudFrame.Visible = (v or State.Misc.SpectatorHUD) end)
-addToggle(pUI, "Spectator Check HUD", State.Misc.SpectatorHUD, function(v) State.Misc.SpectatorHUD = v; HudFrame.Visible = (v or State.Misc.PlayerListHUD) end)
+addToggle(pUI, "Player List HUD", State.Misc.PlayerListHUD, function(v) State.Misc.PlayerListHUD = v; CenterHud.Visible = v end)
+addToggle(pUI, "Spectator Check HUD", State.Misc.SpectatorHUD, function(v) State.Misc.SpectatorHUD = v; HudFrame.Visible = v end)
 
 -- ==========================================
 -- Aimbot & Delta-Safe Silent Aim
@@ -697,18 +722,38 @@ local function getClosestTarget()
 	return bestPart
 end
 
--- Delta-Safe Silent Aim via Ballistics.Spread + No Spread
+-- Bullet Tracer Helper
+local function drawTracer(origin, endPos)
+	if not State.Misc.BulletTracer then return end
+	local dist = (endPos - origin).Magnitude
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(255, 255, 255)
+	p.Size = Vector3.new(0.08, 0.08, dist)
+	p.CFrame = CFrame.lookAt(origin, endPos) * CFrame.new(0, 0, -dist / 2)
+	p.Parent = Workspace
+	task.delay(0.6, function()
+		if p and p.Parent then p:Destroy() end
+	end)
+end
+
+-- Delta-Safe Silent Aim via Ballistics.Spread + No Spread + Tracer
 if Ballistics and type(Ballistics) == "table" and Ballistics.Spread then
 	local oldSpread = Ballistics.Spread
 	Ballistics.Spread = function(dir, seed, count, angle)
-		if State.Aim.SilentAim then
-			local target = getClosestTarget()
-			if target then
-				local aimDir = (target.Position - Camera.CFrame.Position).Unit
-				local out = {}
-				for i = 1, (count or 1) do out[i] = aimDir end
-				return out
-			end
+		local target = State.Aim.SilentAim and getClosestTarget() or nil
+		if target then
+			local aimDir = (target.Position - Camera.CFrame.Position).Unit
+			drawTracer(Camera.CFrame.Position, target.Position)
+			local out = {}
+			for i = 1, (count or 1) do out[i] = aimDir end
+			return out
+		end
+		if State.Misc.BulletTracer then
+			drawTracer(Camera.CFrame.Position, Camera.CFrame.Position + dir.Unit * 250)
 		end
 		if State.Misc.NoSpread then
 			local out = {}
@@ -811,19 +856,13 @@ local freecamCF = Camera.CFrame
 local wasFreecam = false
 local hudTimer = 0
 
-RunService.RenderStepped:Connect(function(dt)
-	-- FOV Circle
-	FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-	FOVCircle.Radius = State.Aim.FOV
-	FOVCircle.Visible = State.Aim.ShowFOV and (State.Aim.Enabled or State.Aim.SilentAim)
-
-	if State.Misc.CustomFOV then Camera.FieldOfView = State.Misc.FOVValue end
-
-	-- Fullbright & Custom Fog (with Atmosphere override)
+-- Fullbright & Custom Fog (Post-RenderStep override, bound once)
+RunService:BindToRenderStep("OcelLighting", Enum.RenderPriority.Last.Value + 10, function()
 	if State.Misc.Fullbright then
 		Lighting.Ambient = State.Misc.FullbrightColor
 		Lighting.OutdoorAmbient = State.Misc.FullbrightColor
-		Lighting.Brightness = 2.5
+		Lighting.Brightness = 3
+		Lighting.ExposureCompensation = 1.2
 		Lighting.ClockTime = 14
 		Lighting.GlobalShadows = false
 	end
@@ -833,12 +872,20 @@ RunService.RenderStepped:Connect(function(dt)
 		Lighting.FogStart = 0
 		for _, child in ipairs(Lighting:GetChildren()) do
 			if child:IsA("Atmosphere") then
-				child.Density = 0.25
-				child.Color = State.Misc.FogColor
-				child.Decay = State.Misc.FogColor
+				child.Density = 0
+				child.Haze = 0
 			end
 		end
 	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	-- FOV Circle
+	FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+	FOVCircle.Radius = State.Aim.FOV
+	FOVCircle.Visible = State.Aim.ShowFOV and (State.Aim.Enabled or State.Aim.SilentAim)
+
+	if State.Misc.CustomFOV then Camera.FieldOfView = State.Misc.FOVValue end
 
 	-- Freecam (Mobile Joystick + PC WASD)
 	local myChar = LocalPlayer.Character
@@ -875,8 +922,9 @@ RunService.RenderStepped:Connect(function(dt)
 		Camera.CameraType = Enum.CameraType.Custom
 	end
 
-	-- Camera Aimbot
-	if State.Aim.Enabled and not State.Misc.Freecam then
+	-- Camera Aimbot (only when aiming/firing so bow & movement work freely)
+	local isAiming = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+	if State.Aim.Enabled and isAiming and not State.Misc.Freecam then
 		local target = getClosestTarget()
 		if target then
 			local desired = CFrame.lookAt(Camera.CFrame.Position, target.Position)
@@ -922,18 +970,16 @@ RunService.RenderStepped:Connect(function(dt)
 				end
 			end
 		end
-		local lines = {}
 		if State.Misc.PlayerListHUD then
-			table.insert(lines, string.format("Players: %d | Near(<250m): %d", #allPlayers, nearCount))
+			CenterHudText.Text = string.format("Players: %d | Near(<250m): %d", #allPlayers, nearCount)
 		end
 		if State.Misc.SpectatorHUD then
 			if #specNames > 0 then
-				table.insert(lines, "SPECTATING YOU: " .. table.concat(specNames, ", "))
+				HudText.Text = "SPECTATING YOU:\n" .. table.concat(specNames, ", ")
 			else
-				table.insert(lines, "Spectators: 0")
+				HudText.Text = "Spectators: 0"
 			end
 		end
-		HudText.Text = table.concat(lines, "\n")
 	end
 
 	-- ESP & Enemy Chams
